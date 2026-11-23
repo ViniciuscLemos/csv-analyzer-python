@@ -90,6 +90,20 @@ def _validate_row(row: dict) -> tuple:
     return (date, text("product"), text("category"), quantity, price, text("seller"), text("region"))
 
 
+def _same_spelling(rows: list[tuple]) -> list[tuple]:
+    """'ana lima' and 'Ana Lima' typed by different people are the same seller, so each
+    text column keeps the first way a name was written. Otherwise the rankings split
+    one seller (or product, category, region) in two."""
+    first: dict[tuple[int, str], str] = {}
+    out = []
+    for row in rows:
+        row = list(row)
+        for i in (1, 2, 5, 6):  # product, category, seller, region
+            row[i] = first.setdefault((i, row[i].casefold()), row[i])
+        out.append(tuple(row))
+    return out
+
+
 def insert_sales(conn: sqlite3.Connection, csv_path: str) -> ImportResult:
     """Imports the CSV. Rows with problems are skipped and end up in `rejected`."""
     result = ImportResult()
@@ -119,6 +133,8 @@ def insert_sales(conn: sqlite3.Connection, csv_path: str) -> ImportResult:
                 valid.append(_validate_row(row))
             except ValueError as error:
                 result.rejected.append((number, str(error)))
+
+    valid = _same_spelling(valid)
 
     with conn:
         conn.execute("DELETE FROM sales")

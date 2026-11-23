@@ -122,6 +122,19 @@ class TestImport(FolderTestCase):
         result = insert_sales(create_database(":memory:"), self.csv)
         self.assertEqual((result.inserted, result.rejected), (1, []))
 
+    def test_names_in_another_case_are_the_same(self):
+        self.write_csv([
+            ["2026-01-05", "Pen", "Office", "2", "3.50", "Ana Lima", "South"],
+            ["2026-01-06", "PEN", "office", "1", "3.50", "ana lima", "SOUTH"],
+            ["2026-01-07", "Book", "Books", "1", "20", "Bruno", "North"],
+        ])
+        conn = create_database(":memory:")
+        insert_sales(conn, self.csv)
+        sellers = conn.execute("SELECT seller, SUM(quantity) FROM sales GROUP BY seller ORDER BY seller").fetchall()
+        self.assertEqual(sellers, [("Ana Lima", 3), ("Bruno", 1)])
+        self.assertEqual(conn.execute("SELECT COUNT(DISTINCT product) FROM sales").fetchone()[0], 2)
+        self.assertEqual(conn.execute("SELECT COUNT(DISTINCT region) FROM sales").fetchone()[0], 2)
+
     def test_quantity_written_with_decimals_by_a_spreadsheet(self):
         self.write_csv([
             ["2026-01-05", "Pen", "Office", "2.0", "3.50", "Ana", "South"],
