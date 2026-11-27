@@ -31,6 +31,7 @@ python main.py --html                      # also save a page with charts
 python main.py --open                      # same, and opens it in the browser at the end
 python main.py --top 10                    # top 10 products instead of 5
 python main.py --from 2024-06-01 --to 2024-06-30   # only one period
+python main.py --from 01/06/2024 --to 30/06/2024   # the same, written the Brazilian way
 python main.py --category books            # only one category
 python main.py --seller "ana lima"          # only one seller (case doesn't matter)
 python main.py --region south              # only one region

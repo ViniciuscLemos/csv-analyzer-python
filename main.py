@@ -23,11 +23,15 @@ def positive(text: str) -> int:
 
 
 def day(text: str) -> str:
-    try:
-        datetime.strptime(text, "%Y-%m-%d")
-    except ValueError:
-        raise argparse.ArgumentTypeError("use the YYYY-MM-DD format") from None
-    return text
+    """A day as YYYY-MM-DD, also accepting it the Brazilian way (05/03/2026), the same
+    as the dates in the CSV. It always comes back as YYYY-MM-DD, so the filters can
+    compare it as text."""
+    for layout in ("%Y-%m-%d", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(text.strip(), layout).strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    raise argparse.ArgumentTypeError("use YYYY-MM-DD or DD/MM/YYYY")
 
 
 def read_args(argv=None) -> argparse.Namespace:
@@ -49,9 +53,9 @@ def read_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--top", type=positive, default=5, metavar="N",
                         help="how many products in the ranking (default: 5)")
     parser.add_argument("--from", dest="start", type=day, metavar="DATE",
-                        help="only sales on or after this day (YYYY-MM-DD)")
+                        help="only sales on or after this day (YYYY-MM-DD or DD/MM/YYYY)")
     parser.add_argument("--to", dest="end", type=day, metavar="DATE",
-                        help="only sales up to this day (YYYY-MM-DD)")
+                        help="only sales up to this day (YYYY-MM-DD or DD/MM/YYYY)")
     parser.add_argument("--category",
                         help="only sales from this category")
     parser.add_argument("--seller",

@@ -369,6 +369,19 @@ class TestMain(FolderTestCase):
             main.read_args(["--from", "2026-05-01", "--to", "2026-04-01"])
         self.assertEqual(main.read_args(["--from", "2026-04-01", "--to", "2026-04-01"]).start, "2026-04-01")
 
+    def test_period_written_the_brazilian_way(self):
+        args = main.read_args(["--from", "05/03/2026", "--to", "2026-03-31"])
+        self.assertEqual((args.start, args.end), ("2026-03-05", "2026-03-31"))
+        # 31/04 doesn't exist, and 03/05 written the other way round isn't guessed
+        for wrong in ("31/04/2026", "2026/03/05"):
+            with redirect_stdout(StringIO()), self.assertRaises(SystemExit), \
+                    open(os.devnull, "w") as null, contextlib.redirect_stderr(null):
+                main.read_args(["--from", wrong])
+        # once turned into YYYY-MM-DD the order check works for them too
+        with redirect_stdout(StringIO()), self.assertRaises(SystemExit), \
+                open(os.devnull, "w") as null, contextlib.redirect_stderr(null):
+            main.read_args(["--from", "10/04/2026", "--to", "05/04/2026"])
+
     def test_invalid_csv_returns_error(self):
         self.write_csv([["x"]], header=["wrong_column"])
         with redirect_stdout(StringIO()):
