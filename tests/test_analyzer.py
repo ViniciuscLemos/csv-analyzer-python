@@ -307,6 +307,28 @@ class TestStats(FolderTestCase):
         self.assertNotIn("<b>Pen</b>", page)
 
 
+class TestStoppedSelling(FolderTestCase):
+    def test_products_with_no_sale_in_the_last_30_days(self):
+        self.write_csv([
+            ["2024-01-05", "Tea", "Food", "4", "5", "Ana", "South"],
+            ["2024-01-10", "Coffee", "Food", "2", "10", "Ana", "South"],
+            ["2024-02-20", "Book", "Books", "1", "50", "Ana", "North"],
+            ["2024-03-15", "Coffee", "Food", "1", "10", "Bruno", "South"],
+        ])
+        conn = create_database(":memory:")
+        insert_sales(conn, self.csv)
+        stats = calculate_stats(conn)
+        # Coffee sold again, Book 24 days before the end of the file: only Tea stopped
+        self.assertEqual(stats["stopped_selling"], [{"product": "Tea", "last_sale": "2024-01-05", "units_before": 4}])
+        self.assertIn("Tea                        last sold 2024-01-05 (4 un. before)", format_report(stats))
+
+    def test_section_left_out_when_everything_still_sells(self):
+        self.write_csv([["2024-01-05", "Tea", "Food", "1", "5", "Ana", "South"]])
+        conn = create_database(":memory:")
+        insert_sales(conn, self.csv)
+        self.assertNotIn("LAST 30 DAYS", format_report(calculate_stats(conn)))
+
+
 class TestGenerator(FolderTestCase):
     def test_seed_reproduces_same_file(self):
         other = os.path.join(self.folder.name, "other.csv")

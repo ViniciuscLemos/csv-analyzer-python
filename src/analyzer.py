@@ -125,6 +125,18 @@ def calculate_stats(conn: sqlite3.Connection, top: int = 5) -> dict:
     weekdays = [{**w, "day": WEEKDAYS[w["day"]]}
                 for w in _rows(cursor, ("day", "sales", "revenue"))]
 
+    # products that sold before but not in the last 30 days of the file: counted from the
+    # last sale in it, not from today, so an old file still says something
+    cursor.execute("""
+        SELECT product, MAX(date) AS last, SUM(quantity)
+        FROM sales
+        GROUP BY product
+        HAVING julianday(MAX(date)) < julianday((SELECT MAX(date) FROM sales)) - 30
+        ORDER BY last, product
+        LIMIT 10
+    """)
+    stopped = _rows(cursor, ("product", "last_sale", "units_before"))
+
     return {
         "summary": summary,
         "categories": categories,
@@ -134,6 +146,7 @@ def calculate_stats(conn: sqlite3.Connection, top: int = 5) -> dict:
         "regions": regions,
         "monthly": months,
         "weekdays": weekdays,
+        "stopped_selling": stopped,
     }
 
 
@@ -211,6 +224,11 @@ def format_report(stats: dict) -> str:
     lines.append(_title("SALES BY WEEKDAY"))
     for w in stats["weekdays"]:
         lines.append(f"  {w['day']:<10} {format_money(w['revenue']):>16}  ({w['sales']} sales)")
+
+    if stats.get("stopped_selling"):
+        lines.append(_title("NO SALES IN THE LAST 30 DAYS"))
+        for p in stats["stopped_selling"]:
+            lines.append(f"  {p['product']:<26} last sold {p['last_sale']} ({p['units_before']} un. before)")
 
     lines.append("\n" + "=" * 55)
     return "\n".join(lines)
