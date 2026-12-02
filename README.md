@@ -26,6 +26,7 @@ Options:
 
 ```bash
 python main.py --csv my_sales.csv          # use another file
+python main.py --csv jan.csv feb.csv mar.csv   # several files read as one (a file per month, say)
 python main.py --generate 1000 --seed 42   # generate a new CSV
 python main.py --json                      # also save it as JSON
 python main.py --html                      # also save a page with charts

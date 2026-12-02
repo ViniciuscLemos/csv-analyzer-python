@@ -1,5 +1,6 @@
 import sqlite3
 import csv
+import os
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -104,11 +105,31 @@ def _same_spelling(rows: list[tuple]) -> list[tuple]:
     return out
 
 
-def insert_sales(conn: sqlite3.Connection, csv_path: str) -> ImportResult:
-    """Imports the CSV. Rows with problems are skipped and end up in `rejected`."""
+def insert_sales(conn: sqlite3.Connection, csv_path: str | list[str]) -> ImportResult:
+    """Imports the CSV, or several of them into the same table (a file per month is how a
+    lot of systems export). Rows with problems are skipped and end up in `rejected`."""
+    paths = [csv_path] if isinstance(csv_path, str) else list(csv_path)
     result = ImportResult()
     valid = []
+    for path in paths:
+        # with one file the line number is enough; with more, it has to say which file
+        where = f" (in {os.path.basename(path)})" if len(paths) > 1 else ""
+        _read_csv(path, where, valid, result)
 
+    valid = _same_spelling(valid)
+
+    with conn:
+        conn.execute("DELETE FROM sales")
+        conn.executemany("""
+            INSERT INTO sales (date, product, category, quantity, price, seller, region)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, valid)
+
+    result.inserted = len(valid)
+    return result
+
+
+def _read_csv(csv_path: str, where: str, valid: list, result: ImportResult) -> None:
     # utf-8-sig because of the BOM Excel puts at the start of the file
     with open(csv_path, newline='', encoding='utf-8-sig') as file:
         # Excel in some languages (Portuguese, for example) saves the CSV with ; instead of a comma
@@ -122,7 +143,7 @@ def insert_sales(conn: sqlite3.Connection, csv_path: str) -> ImportResult:
         columns = {c.strip().lower() for c in (reader.fieldnames or [])}
         missing = [c for c in REQUIRED_COLUMNS if c not in columns]
         if missing:
-            raise InvalidCSVError(f"Missing columns in the CSV: {', '.join(missing)}")
+            raise InvalidCSVError(f"Missing columns in the CSV{where}: {', '.join(missing)}")
 
         for number, row in enumerate(reader, start=2):  # line 1 is the header
             row = {(k or "").strip().lower(): v for k, v in row.items()}
@@ -132,19 +153,7 @@ def insert_sales(conn: sqlite3.Connection, csv_path: str) -> ImportResult:
             try:
                 valid.append(_validate_row(row))
             except ValueError as error:
-                result.rejected.append((number, str(error)))
-
-    valid = _same_spelling(valid)
-
-    with conn:
-        conn.execute("DELETE FROM sales")
-        conn.executemany("""
-            INSERT INTO sales (date, product, category, quantity, price, seller, region)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-        """, valid)
-
-    result.inserted = len(valid)
-    return result
+                result.rejected.append((number, f"{error}{where}"))
 
 
 def keep_period(conn: sqlite3.Connection, start: str | None = None, end: str | None = None) -> int:

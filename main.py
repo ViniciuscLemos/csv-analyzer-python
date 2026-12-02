@@ -38,8 +38,9 @@ def read_args(argv=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Imports a sales CSV into SQLite and generates a report.",
     )
-    parser.add_argument("--csv", default=os.path.join(PROJECT_FOLDER, "data", "sales.csv"),
-                        help="input CSV file (default: data/sales.csv)")
+    parser.add_argument("--csv", nargs="+", default=[os.path.join(PROJECT_FOLDER, "data", "sales.csv")],
+                        metavar="FILE",
+                        help="input CSV file, or several read as one (default: data/sales.csv)")
     parser.add_argument("--output", default=os.path.join(PROJECT_FOLDER, "output"),
                         help="folder where the report is saved (default: output/)")
     parser.add_argument("--json", action="store_true",
@@ -68,6 +69,8 @@ def read_args(argv=None) -> argparse.Namespace:
     # the same format on both, so comparing the text works
     if args.start and args.end and args.start > args.end:
         parser.error(f"--from {args.start} is after --to {args.end}, nothing would be left")
+    if args.generate and len(args.csv) > 1:
+        parser.error("--generate writes a single CSV, give only one with --csv")
     args.html = args.html or args.open
     return args
 
@@ -95,18 +98,27 @@ def main(argv=None) -> int:
     print("  SALES DATA ANALYZER")
     print("=" * 55)
 
-    csv_file = args.csv
+    csv_files = args.csv
+    csv_file = csv_files[0]
     csv_folder = os.path.dirname(os.path.abspath(csv_file))
     db_file = os.path.join(csv_folder, "sales.db")
 
     os.makedirs(csv_folder, exist_ok=True)
     os.makedirs(args.output, exist_ok=True)
 
-    if args.generate or not os.path.exists(csv_file):
+    missing = [f for f in csv_files if not os.path.exists(f)]
+    if len(csv_files) > 1 and missing:
+        # a sample made up in place of one month would mix fake sales with real ones
+        print(f"\n      Error: {', '.join(show(f) for f in missing)} not found")
+        return 1
+
+    if args.generate or missing:
         quantity = args.generate or 200
         print(f"\n[1/4] Generating a sample CSV with {quantity} sales...")
         generate_sample_csv(csv_file, quantity, seed=args.seed)
         print(f"      CSV created at: {show(csv_file)}")
+    elif len(csv_files) > 1:
+        print(f"\n[1/4] Using {len(csv_files)} CSVs: {', '.join(show(f) for f in csv_files)}")
     else:
         print(f"\n[1/4] Using existing CSV: {show(csv_file)}")
 
@@ -117,7 +129,7 @@ def main(argv=None) -> int:
     try:
         print("\n[3/4] Importing the CSV data into the database...")
         try:
-            result = insert_sales(conn, csv_file)
+            result = insert_sales(conn, csv_files)
         except InvalidCSVError as error:
             print(f"      Error: {error}")
             print("      Expected columns: date, product, category, quantity, price, seller, region")

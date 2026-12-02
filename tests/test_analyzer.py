@@ -376,6 +376,36 @@ class TestMain(FolderTestCase):
             main.main(["--csv", self.csv, "--output", self.folder.name, "--seller", "bruno reis"])
         self.assertNotIn("No seller called", out.getvalue())
 
+    def test_several_files_are_read_as_one(self):
+        self.write_csv([["2026-01-05", "Pen", "Office", "2", "3.50", "Ana Lima", "South"]])
+        february = os.path.join(self.folder.name, "feb.csv")
+        with open(february, "w", newline="", encoding="utf-8") as f:
+            csv.writer(f).writerows([HEADER,
+                                     ["2026-02-05", "pen", "Office", "1", "3.50", "Bruno", "North"],
+                                     ["Feb 6", "Book", "Books", "1", "20", "Bruno", "North"]])
+        output = os.path.join(self.folder.name, "out")
+        with redirect_stdout(StringIO()) as out:
+            code = main.main(["--csv", self.csv, february, "--output", output, "--json"])
+        self.assertEqual(code, 0)
+        self.assertIn("line 3: date 'Feb 6' is not in the YYYY-MM-DD or DD/MM/YYYY format (in feb.csv)", out.getvalue())
+        with open(os.path.join(output, "report.json"), encoding="utf-8") as f:
+            stats = json.load(f)
+        self.assertEqual(stats["summary"]["total_sales"], 2)
+        # the same product across the files is still one
+        self.assertEqual(stats["top_products"], [{"product": "Pen", "units": 3, "revenue": 10.5}])
+
+    def test_a_missing_file_among_several_is_not_made_up(self):
+        self.write_csv([["2026-01-05", "Pen", "Office", "2", "3.50", "Ana Lima", "South"]])
+        nowhere = os.path.join(self.folder.name, "mar.csv")
+        with redirect_stdout(StringIO()) as out:
+            code = main.main(["--csv", self.csv, nowhere, "--output", self.folder.name])
+        self.assertEqual(code, 1)
+        self.assertIn("not found", out.getvalue())
+        self.assertFalse(os.path.exists(nowhere))
+        with redirect_stdout(StringIO()), self.assertRaises(SystemExit), \
+                open(os.devnull, "w") as null, contextlib.redirect_stderr(null):
+            main.read_args(["--csv", "a.csv", "b.csv", "--generate", "10"])
+
     def test_open_turns_on_html(self):
         self.assertTrue(main.read_args(["--open"]).html)
         self.assertFalse(main.read_args([]).html)
