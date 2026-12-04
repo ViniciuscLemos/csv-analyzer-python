@@ -137,6 +137,27 @@ def calculate_stats(conn: sqlite3.Connection, top: int = 5) -> dict:
     """)
     stopped = _rows(cursor, ("product", "last_sale", "units_before"))
 
+    # the "80/20" check: how few products bring in 80% of the money. Biggest first, adding up
+    # until the running total crosses 80%; the one that crosses it counts too
+    cursor.execute("""
+        SELECT product, revenue, running, (SELECT SUM(total) FROM sales) AS everything
+        FROM (
+            SELECT product, SUM(total) AS revenue,
+                   SUM(SUM(total)) OVER (ORDER BY SUM(total) DESC, product
+                                         ROWS UNBOUNDED PRECEDING) AS running
+            FROM sales
+            GROUP BY product
+        )
+        ORDER BY revenue DESC, product
+    """)
+    ranked = cursor.fetchall()
+    core = []
+    for product, revenue, running, everything in ranked:
+        core.append({"product": product, "revenue": revenue, "share": 100 * revenue / everything})
+        if running >= 0.8 * everything:
+            break
+    pareto = {"products": core, "of": len(ranked)}
+
     return {
         "summary": summary,
         "categories": categories,
@@ -147,6 +168,7 @@ def calculate_stats(conn: sqlite3.Connection, top: int = 5) -> dict:
         "monthly": months,
         "weekdays": weekdays,
         "stopped_selling": stopped,
+        "pareto": pareto,
     }
 
 
@@ -224,6 +246,15 @@ def format_report(stats: dict) -> str:
     lines.append(_title("SALES BY WEEKDAY"))
     for w in stats["weekdays"]:
         lines.append(f"  {w['day']:<10} {format_money(w['revenue']):>16}  ({w['sales']} sales)")
+
+    pareto = stats.get("pareto")
+    if pareto and pareto["of"] > 1:
+        lines.append(_title("WHERE 80% OF THE MONEY COMES FROM"))
+        lines.append(f"  {len(pareto['products'])} of {pareto['of']} products:")
+        for p in pareto["products"][:10]:
+            lines.append(f"  {p['product']:<26} {format_money(p['revenue']):>16} {p['share']:>5.1f}%")
+        if len(pareto["products"]) > 10:
+            lines.append(f"  ... and {len(pareto['products']) - 10} more")
 
     if stats.get("stopped_selling"):
         lines.append(_title("NO SALES IN THE LAST 30 DAYS"))

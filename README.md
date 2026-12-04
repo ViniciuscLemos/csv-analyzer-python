@@ -20,6 +20,7 @@ The report has:
 - the best-selling products, and the one that brought the most money in each category
 - the seller ranking
 - a simple text chart with the revenue for each month
+- where 80% of the money comes from: the few products that bring most of it, biggest first (the "80/20" check)
 - the products that sold before but not in the last 30 days of the file, oldest first (counted from the last sale in the file, so an old CSV still makes sense)
 
 Options:

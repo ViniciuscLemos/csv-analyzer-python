@@ -307,6 +307,33 @@ class TestStats(FolderTestCase):
         self.assertNotIn("<b>Pen</b>", page)
 
 
+class TestPareto(FolderTestCase):
+    def test_the_few_products_that_bring_most_of_the_money(self):
+        self.write_csv([
+            ["2024-01-10", "Laptop", "Tech", "1", "600", "Ana", "South"],
+            ["2024-01-11", "Phone", "Tech", "1", "250", "Ana", "South"],
+            ["2024-01-12", "Pen", "Office", "10", "5", "Bia", "North"],
+            ["2024-01-13", "Mug", "Home", "2", "25", "Bia", "North"],
+            ["2024-01-14", "Cable", "Tech", "1", "50", "Ana", "South"],
+        ])
+        conn = create_database(":memory:")
+        insert_sales(conn, self.csv)
+        stats = calculate_stats(conn)
+        # 600 is 60% of the 1000, 600 + 250 crosses 80%
+        self.assertEqual([p["product"] for p in stats["pareto"]["products"]], ["Laptop", "Phone"])
+        self.assertEqual(stats["pareto"]["of"], 5)
+        self.assertAlmostEqual(stats["pareto"]["products"][1]["share"], 25.0)
+        report = format_report(stats)
+        self.assertIn("WHERE 80% OF THE MONEY COMES FROM", report)
+        self.assertIn("2 of 5 products:", report)
+
+    def test_left_out_with_a_single_product(self):
+        self.write_csv([["2024-01-10", "Laptop", "Tech", "1", "600", "Ana", "South"]])
+        conn = create_database(":memory:")
+        insert_sales(conn, self.csv)
+        self.assertNotIn("80% OF THE MONEY", format_report(calculate_stats(conn)))
+
+
 class TestStoppedSelling(FolderTestCase):
     def test_products_with_no_sale_in_the_last_30_days(self):
         self.write_csv([
