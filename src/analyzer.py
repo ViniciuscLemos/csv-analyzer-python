@@ -1,6 +1,7 @@
 import json
 import sqlite3
 from datetime import datetime
+from statistics import median
 
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -158,6 +159,8 @@ def calculate_stats(conn: sqlite3.Connection, top: int = 5) -> dict:
             break
     pareto = {"products": core, "of": len(ranked)}
 
+    unusual = unusual_sales(cursor)
+
     return {
         "summary": summary,
         "categories": categories,
@@ -169,7 +172,33 @@ def calculate_stats(conn: sqlite3.Connection, top: int = 5) -> dict:
         "weekdays": weekdays,
         "stopped_selling": stopped,
         "pareto": pareto,
+        "unusual": unusual,
     }
+
+
+# a sale this many times the product's usual one is worth a second look
+UNUSUAL_TIMES = 3
+
+
+def unusual_sales(cursor, limit: int = 10) -> list[dict]:
+    """Sales way above the usual for that product, which in a typed spreadsheet is often a
+    typo (70 units instead of 7). "Usual" is the median, so the odd sale doesn't pull it up
+    the way it would pull the average; products with fewer than 4 sales have no usual yet."""
+    cursor.execute("SELECT date, product, quantity, total, seller FROM sales ORDER BY product, date")
+    by_product: dict[str, list[tuple]] = {}
+    for row in cursor.fetchall():
+        by_product.setdefault(row[1], []).append(row)
+    found = []
+    for rows in by_product.values():
+        if len(rows) < 4:
+            continue
+        usual = median(r[3] for r in rows)
+        for date, product, quantity, total, seller in rows:
+            if usual > 0 and total >= UNUSUAL_TIMES * usual:
+                found.append({"date": date, "product": product, "quantity": quantity, "total": total,
+                              "seller": seller, "times": total / usual})
+    found.sort(key=lambda s: (-s["times"], s["date"]))
+    return found[:limit]
 
 
 def _next_month(year_month: str) -> str:
@@ -255,6 +284,12 @@ def format_report(stats: dict) -> str:
             lines.append(f"  {p['product']:<26} {format_money(p['revenue']):>16} {p['share']:>5.1f}%")
         if len(pareto["products"]) > 10:
             lines.append(f"  ... and {len(pareto['products']) - 10} more")
+
+    if stats.get("unusual"):
+        lines.append(_title("SALES WAY ABOVE THE USUAL (typos?)"))
+        for s in stats["unusual"]:
+            lines.append(f"  {s['date']}  {s['product']:<20} {s['quantity']:>4} un. {format_money(s['total']):>14}"
+                         f"  {s['times']:.1f}x the usual ({s['seller']})")
 
     if stats.get("stopped_selling"):
         lines.append(_title("NO SALES IN THE LAST 30 DAYS"))

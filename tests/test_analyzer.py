@@ -307,6 +307,36 @@ class TestStats(FolderTestCase):
         self.assertNotIn("<b>Pen</b>", page)
 
 
+class TestUnusualSales(FolderTestCase):
+    def test_a_sale_far_above_the_usual_is_pointed_out(self):
+        rows = [["2024-01-1%d" % d, "Mouse", "Tech", "1", "50", "Ana", "South"] for d in range(5)]
+        # 70 mice where it's always 1: the kind of typo the check is for
+        rows.append(["2024-01-20", "Mouse", "Tech", "70", "50", "Bia", "North"])
+        rows.append(["2024-01-21", "Mouse", "Tech", "2", "50", "Bia", "North"])
+        # few sales of the laptop, so even a big one isn't judged
+        rows += [["2024-01-10", "Laptop", "Tech", q, "900", "Ana", "South"] for q in ("1", "9")]
+        self.write_csv(rows)
+        conn = create_database(":memory:")
+        insert_sales(conn, self.csv)
+        stats = calculate_stats(conn)
+        self.assertEqual(len(stats["unusual"]), 1)
+        sale = stats["unusual"][0]
+        self.assertEqual((sale["date"], sale["product"], sale["quantity"], sale["seller"]),
+                         ("2024-01-20", "Mouse", 70, "Bia"))
+        self.assertAlmostEqual(sale["times"], 70.0)
+        report = format_report(stats)
+        self.assertIn("SALES WAY ABOVE THE USUAL", report)
+        self.assertIn("70.0x the usual (Bia)", report)
+
+    def test_left_out_when_nothing_stands_out(self):
+        self.write_csv([["2024-01-1%d" % d, "Mouse", "Tech", "1", "50", "Ana", "South"] for d in range(5)])
+        conn = create_database(":memory:")
+        insert_sales(conn, self.csv)
+        stats = calculate_stats(conn)
+        self.assertEqual(stats["unusual"], [])
+        self.assertNotIn("WAY ABOVE", format_report(stats))
+
+
 class TestPareto(FolderTestCase):
     def test_the_few_products_that_bring_most_of_the_money(self):
         self.write_csv([
