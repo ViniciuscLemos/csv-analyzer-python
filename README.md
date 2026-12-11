@@ -16,7 +16,7 @@ If there's no CSV at `data/sales.csv`, it generates one with 200 made-up sales. 
 
 The report has:
 - total revenue and average ticket
-- sales by category and by region
+- sales by category and by region, and the top seller in each region with how much of the region's money is theirs (a region that depends on one person shows up here)
 - the best-selling products, and the one that brought the most money in each category
 - the seller ranking
 - a simple text chart with the revenue for each month

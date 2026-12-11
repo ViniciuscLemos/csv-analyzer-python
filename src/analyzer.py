@@ -101,6 +101,22 @@ def calculate_stats(conn: sqlite3.Connection, top: int = 5) -> dict:
     """)
     regions = _rows(cursor, ("region", "sales", "revenue", "average_ticket"))
 
+    # who sells the most in each region, and how much of that region's money it is: a seller
+    # with 70% of a region is someone the region depends on. Same ranking trick as above
+    cursor.execute("""
+        SELECT region, seller, revenue, 100.0 * revenue / region_total
+        FROM (
+            SELECT region, seller, SUM(total) AS revenue,
+                   SUM(SUM(total)) OVER (PARTITION BY region) AS region_total,
+                   ROW_NUMBER() OVER (PARTITION BY region ORDER BY SUM(total) DESC, seller) AS place
+            FROM sales
+            GROUP BY region, seller
+        )
+        WHERE place = 1
+        ORDER BY revenue DESC
+    """)
+    region_leaders = _rows(cursor, ("region", "seller", "revenue", "share"))
+
     cursor.execute("""
         SELECT strftime('%Y-%m', date) AS month, COUNT(*), SUM(total)
         FROM sales
@@ -168,6 +184,7 @@ def calculate_stats(conn: sqlite3.Connection, top: int = 5) -> dict:
         "category_leaders": category_leaders,
         "sellers": sellers,
         "regions": regions,
+        "region_leaders": region_leaders,
         "monthly": months,
         "weekdays": weekdays,
         "stopped_selling": stopped,
@@ -263,6 +280,11 @@ def format_report(stats: dict) -> str:
     for r in stats["regions"]:
         lines.append(f"  {r['region']:<15} {format_money(r['revenue']):>16}  ({r['sales']} sales, "
                      f"avg {format_money(r['average_ticket'])})")
+
+    lines.append(_title("TOP SELLER IN EACH REGION"))
+    for r in stats["region_leaders"]:
+        lines.append(f"  {r['region']:<15} {r['seller']:<15} {format_money(r['revenue']):>16} "
+                     f"{r['share']:>5.0f}% of the region")
 
     lines.append(_title("MONTHLY TREND"))
     biggest = max(m["revenue"] for m in stats["monthly"])

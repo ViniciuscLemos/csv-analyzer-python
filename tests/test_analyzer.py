@@ -254,6 +254,20 @@ class TestStats(FolderTestCase):
         self.assertEqual(stats["category_leaders"][0]["category"], "Food")
         self.assertIn("BEST PRODUCT IN EACH CATEGORY", format_report(stats))
 
+    def test_top_seller_in_each_region(self):
+        self.write_csv([
+            ["2024-01-10", "Coffee", "Food", "7", "10", "Ana", "South"],     # 70
+            ["2024-01-11", "Cake", "Food", "1", "30", "Bruno", "South"],     # 30
+            ["2024-01-12", "Book", "Books", "1", "40", "Ana", "North"],
+            ["2024-01-13", "Atlas", "Books", "2", "20", "Carla", "North"],   # 40, a tie goes by name
+        ])
+        conn = create_database(":memory:")
+        insert_sales(conn, self.csv)
+        stats = calculate_stats(conn)
+        self.assertEqual([(r["region"], r["seller"], round(r["share"])) for r in stats["region_leaders"]],
+                         [("South", "Ana", 70), ("North", "Ana", 50)])
+        self.assertIn("70% of the region", format_report(stats))
+
     def test_keep_region(self):
         self.assertEqual(keep_region(self.conn, "south "), 1)
         self.assertEqual([r["region"] for r in calculate_stats(self.conn)["regions"]], ["South"])
