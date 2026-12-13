@@ -351,6 +351,48 @@ class TestUnusualSales(FolderTestCase):
         self.assertNotIn("WAY ABOVE", format_report(stats))
 
 
+class TestPriceGaps(FolderTestCase):
+    def test_a_product_sold_at_very_different_prices(self):
+        self.write_csv([
+            ["2024-01-10", "Headset", "Tech", "1", "99.00", "Ana", "South"],
+            ["2024-01-11", "Headset", "Tech", "1", "9.90", "Bia", "North"],
+            ["2024-01-12", "Headset", "Tech", "1", "95.00", "Ana", "South"],
+            # a small discount is normal and stays out
+            ["2024-01-10", "Mug", "Home", "1", "20", "Ana", "South"],
+            ["2024-01-11", "Mug", "Home", "1", "17", "Bia", "North"],
+        ])
+        conn = create_database(":memory:")
+        insert_sales(conn, self.csv)
+        stats = calculate_stats(conn)
+        self.assertEqual(stats["price_gaps"], [{
+            "product": "Headset", "lowest": 9.9, "highest": 99.0,
+            "cheapest_date": "2024-01-11", "cheapest_seller": "Bia", "sales": 3,
+        }])
+        report = format_report(stats)
+        self.assertIn("SAME PRODUCT, VERY DIFFERENT PRICES", report)
+        self.assertIn("$9.90 to $99.00", report)
+        self.assertIn("cheapest on 2024-01-11 by Bia", report)
+
+    def test_biggest_gap_first(self):
+        self.write_csv([
+            ["2024-01-10", "Pen", "Office", "1", "2", "Ana", "South"],
+            ["2024-01-11", "Pen", "Office", "1", "4", "Ana", "South"],
+            ["2024-01-10", "Book", "Books", "1", "10", "Ana", "South"],
+            ["2024-01-11", "Book", "Books", "1", "50", "Ana", "South"],
+        ])
+        conn = create_database(":memory:")
+        insert_sales(conn, self.csv)
+        self.assertEqual([g["product"] for g in calculate_stats(conn)["price_gaps"]], ["Book", "Pen"])
+
+    def test_left_out_when_prices_are_close(self):
+        self.write_csv([["2024-01-1%d" % d, "Mouse", "Tech", "1", str(50 + d), "Ana", "South"] for d in range(5)])
+        conn = create_database(":memory:")
+        insert_sales(conn, self.csv)
+        stats = calculate_stats(conn)
+        self.assertEqual(stats["price_gaps"], [])
+        self.assertNotIn("VERY DIFFERENT PRICES", format_report(stats))
+
+
 class TestPareto(FolderTestCase):
     def test_the_few_products_that_bring_most_of_the_money(self):
         self.write_csv([

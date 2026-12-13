@@ -176,6 +176,7 @@ def calculate_stats(conn: sqlite3.Connection, top: int = 5) -> dict:
     pareto = {"products": core, "of": len(ranked)}
 
     unusual = unusual_sales(cursor)
+    price_gaps = price_gaps_of(cursor)
 
     return {
         "summary": summary,
@@ -190,6 +191,7 @@ def calculate_stats(conn: sqlite3.Connection, top: int = 5) -> dict:
         "stopped_selling": stopped,
         "pareto": pareto,
         "unusual": unusual,
+        "price_gaps": price_gaps,
     }
 
 
@@ -216,6 +218,31 @@ def unusual_sales(cursor, limit: int = 10) -> list[dict]:
                               "seller": seller, "times": total / usual})
     found.sort(key=lambda s: (-s["times"], s["date"]))
     return found[:limit]
+
+
+# the highest price this many times the lowest one, for the same product
+PRICE_GAP_TIMES = 1.5
+
+
+def price_gaps_of(cursor, limit: int = 10) -> list[dict]:
+    """Products sold at very different prices in the file: a 50% discount nobody approved,
+    or a price typed as 9.90 instead of 99.00. Says who sold it cheapest and when, the
+    sale to look at first; on a tie in price, the earliest one."""
+    cursor.execute("""
+        SELECT product, lowest, highest, date, seller, sales
+        FROM (
+            SELECT product, price, date, seller,
+                   MIN(price) OVER (PARTITION BY product) AS lowest,
+                   MAX(price) OVER (PARTITION BY product) AS highest,
+                   COUNT(*) OVER (PARTITION BY product) AS sales,
+                   ROW_NUMBER() OVER (PARTITION BY product ORDER BY price, date, seller) AS place
+            FROM sales
+        )
+        WHERE place = 1 AND lowest > 0 AND highest >= ? * lowest
+        ORDER BY highest / lowest DESC, product
+        LIMIT ?
+    """, (PRICE_GAP_TIMES, limit))
+    return _rows(cursor, ("product", "lowest", "highest", "cheapest_date", "cheapest_seller", "sales"))
 
 
 def _next_month(year_month: str) -> str:
@@ -312,6 +339,12 @@ def format_report(stats: dict) -> str:
         for s in stats["unusual"]:
             lines.append(f"  {s['date']}  {s['product']:<20} {s['quantity']:>4} un. {format_money(s['total']):>14}"
                          f"  {s['times']:.1f}x the usual ({s['seller']})")
+
+    if stats.get("price_gaps"):
+        lines.append(_title("SAME PRODUCT, VERY DIFFERENT PRICES"))
+        for g in stats["price_gaps"]:
+            lines.append(f"  {g['product']:<20} {format_money(g['lowest']):>12} to {format_money(g['highest']):<12}"
+                         f" cheapest on {g['cheapest_date']} by {g['cheapest_seller']}")
 
     if stats.get("stopped_selling"):
         lines.append(_title("NO SALES IN THE LAST 30 DAYS"))
