@@ -393,6 +393,40 @@ class TestPriceGaps(FolderTestCase):
         self.assertNotIn("VERY DIFFERENT PRICES", format_report(stats))
 
 
+class TestRepeatedRows(FolderTestCase):
+    def test_the_same_sale_pasted_twice(self):
+        row = ["2024-01-10", "Headset", "Tech", "2", "99.00", "Ana", "South"]
+        self.write_csv([
+            row, row, row,
+            # another seller, another day or another quantity is another sale
+            ["2024-01-10", "Headset", "Tech", "2", "99.00", "Bia", "South"],
+            ["2024-01-11", "Headset", "Tech", "2", "99.00", "Ana", "South"],
+            ["2024-01-10", "Headset", "Tech", "1", "99.00", "Ana", "South"],
+            ["2024-01-12", "Mug", "Home", "1", "20", "Ana", "South"],
+            ["2024-01-12", "mug", "Home", "1", "20,00", "Ana", "South"],
+        ])
+        conn = create_database(":memory:")
+        insert_sales(conn, self.csv)
+        stats = calculate_stats(conn)
+        self.assertEqual(stats["repeated"], [
+            {"date": "2024-01-10", "product": "Headset", "quantity": 2, "price": 99.0, "seller": "Ana",
+             "region": "South", "times": 3, "extra": 396.0},
+            {"date": "2024-01-12", "product": "Mug", "quantity": 1, "price": 20.0, "seller": "Ana",
+             "region": "South", "times": 2, "extra": 20.0},
+        ])
+        report = format_report(stats)
+        self.assertIn("THE SAME SALE MORE THAN ONCE", report)
+        self.assertIn("3x by Ana, $396.00 extra", report)
+
+    def test_left_out_when_every_row_is_different(self):
+        self.write_csv([["2024-01-1%d" % d, "Mouse", "Tech", "1", "50", "Ana", "South"] for d in range(3)])
+        conn = create_database(":memory:")
+        insert_sales(conn, self.csv)
+        stats = calculate_stats(conn)
+        self.assertEqual(stats["repeated"], [])
+        self.assertNotIn("MORE THAN ONCE", format_report(stats))
+
+
 class TestPareto(FolderTestCase):
     def test_the_few_products_that_bring_most_of_the_money(self):
         self.write_csv([

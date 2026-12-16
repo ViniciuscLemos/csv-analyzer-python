@@ -177,6 +177,7 @@ def calculate_stats(conn: sqlite3.Connection, top: int = 5) -> dict:
 
     unusual = unusual_sales(cursor)
     price_gaps = price_gaps_of(cursor)
+    repeated = repeated_rows(cursor)
 
     return {
         "summary": summary,
@@ -192,6 +193,7 @@ def calculate_stats(conn: sqlite3.Connection, top: int = 5) -> dict:
         "pareto": pareto,
         "unusual": unusual,
         "price_gaps": price_gaps,
+        "repeated": repeated,
     }
 
 
@@ -243,6 +245,23 @@ def price_gaps_of(cursor, limit: int = 10) -> list[dict]:
         LIMIT ?
     """, (PRICE_GAP_TIMES, limit))
     return _rows(cursor, ("product", "lowest", "highest", "cheapest_date", "cheapest_seller", "sales"))
+
+
+def repeated_rows(cursor, limit: int = 10) -> list[dict]:
+    """The same sale more than once: same day, product, quantity, price, seller and region.
+    Two equal sales on one day can happen, but in a sheet filled by hand it's more often a
+    block of rows pasted twice, and every copy counts again in the revenue. Says how many
+    times it shows up and how much the extra copies added."""
+    cursor.execute("""
+        SELECT date, product, quantity, price, seller, region, COUNT(*) AS times,
+               (COUNT(*) - 1) * SUM(total) / COUNT(*) AS extra
+        FROM sales
+        GROUP BY date, product, quantity, price, seller, region
+        HAVING COUNT(*) > 1
+        ORDER BY extra DESC, date, product
+        LIMIT ?
+    """, (limit,))
+    return _rows(cursor, ("date", "product", "quantity", "price", "seller", "region", "times", "extra"))
 
 
 def _next_month(year_month: str) -> str:
@@ -345,6 +364,12 @@ def format_report(stats: dict) -> str:
         for g in stats["price_gaps"]:
             lines.append(f"  {g['product']:<20} {format_money(g['lowest']):>12} to {format_money(g['highest']):<12}"
                          f" cheapest on {g['cheapest_date']} by {g['cheapest_seller']}")
+
+    if stats.get("repeated"):
+        lines.append(_title("THE SAME SALE MORE THAN ONCE (pasted twice?)"))
+        for r in stats["repeated"]:
+            lines.append(f"  {r['date']}  {r['product']:<20} {r['quantity']:>4} un. x {format_money(r['price'])}"
+                         f"  {r['times']}x by {r['seller']}, {format_money(r['extra'])} extra")
 
     if stats.get("stopped_selling"):
         lines.append(_title("NO SALES IN THE LAST 30 DAYS"))

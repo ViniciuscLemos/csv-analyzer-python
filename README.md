@@ -22,6 +22,7 @@ The report has:
 - a simple text chart with the revenue for each month
 - sales way above the usual for that product (3 times the median or more), which in a typed spreadsheet is often a typo like 70 units instead of 7
 - the same product sold at very different prices (the highest 1.5 times the lowest or more), with who sold it cheapest and when, which catches a discount nobody approved or a price typed as 9.90 instead of 99.00
+- the same sale more than once (same day, product, quantity, price, seller and region), how many times and how much the extra copies added, since in a sheet filled by hand that's usually a block of rows pasted twice
 - where 80% of the money comes from: the few products that bring most of it, biggest first (the "80/20" check)
 - the products that sold before but not in the last 30 days of the file, oldest first (counted from the last sale in the file, so an old CSV still makes sense)
 
