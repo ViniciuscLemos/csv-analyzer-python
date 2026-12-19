@@ -178,6 +178,7 @@ def calculate_stats(conn: sqlite3.Connection, top: int = 5) -> dict:
     unusual = unusual_sales(cursor)
     price_gaps = price_gaps_of(cursor)
     repeated = repeated_rows(cursor)
+    drops = seller_drops(cursor)
 
     return {
         "summary": summary,
@@ -194,6 +195,7 @@ def calculate_stats(conn: sqlite3.Connection, top: int = 5) -> dict:
         "unusual": unusual,
         "price_gaps": price_gaps,
         "repeated": repeated,
+        "seller_drops": drops,
     }
 
 
@@ -262,6 +264,35 @@ def repeated_rows(cursor, limit: int = 10) -> list[dict]:
         LIMIT ?
     """, (limit,))
     return _rows(cursor, ("date", "product", "quantity", "price", "seller", "region", "times", "extra"))
+
+
+# a seller who sold this much less in the last month than in the one before
+SELLER_DROP = 0.3
+
+
+def seller_drops(cursor) -> dict | None:
+    """Sellers who sold a lot less in the last month of the file than in the month before
+    (30% or more, sold nothing at all included). The month total can look fine while one
+    person is falling behind, out sick or lost their biggest client. Biggest loss in money
+    first. None when the file doesn't have two months in a row at the end."""
+    cursor.execute("SELECT DISTINCT strftime('%Y-%m', date) AS month FROM sales ORDER BY month DESC LIMIT 2")
+    months = [r[0] for r in cursor.fetchall()]
+    if len(months) < 2 or _next_month(months[1]) != months[0]:
+        return None
+    last, before = months
+    cursor.execute("""
+        SELECT seller,
+               SUM(CASE WHEN strftime('%Y-%m', date) = ? THEN total ELSE 0 END) AS was,
+               SUM(CASE WHEN strftime('%Y-%m', date) = ? THEN total ELSE 0 END) AS now
+        FROM sales
+        WHERE strftime('%Y-%m', date) IN (?, ?)
+        GROUP BY seller
+        HAVING was > 0 AND now <= ? * was
+        ORDER BY was - now DESC, seller
+    """, (before, last, before, last, 1 - SELLER_DROP))
+    sellers = [{**s, "change": 100 * (s["now"] - s["was"]) / s["was"]}
+               for s in _rows(cursor, ("seller", "was", "now"))]
+    return {"month": last, "before": before, "sellers": sellers}
 
 
 def _next_month(year_month: str) -> str:
@@ -370,6 +401,14 @@ def format_report(stats: dict) -> str:
         for r in stats["repeated"]:
             lines.append(f"  {r['date']}  {r['product']:<20} {r['quantity']:>4} un. x {format_money(r['price'])}"
                          f"  {r['times']}x by {r['seller']}, {format_money(r['extra'])} extra")
+
+    drops = stats.get("seller_drops")
+    if drops and drops["sellers"]:
+        lines.append(_title(f"SELLING LESS IN {_month_name(drops['month']).upper()} "
+                            f"THAN IN {_month_name(drops['before']).upper()}"))
+        for s in drops["sellers"]:
+            lines.append(f"  {s['seller']:<15} {format_money(s['was']):>14} -> {format_money(s['now']):<14}"
+                         f" {s['change']:+.0f}%")
 
     if stats.get("stopped_selling"):
         lines.append(_title("NO SALES IN THE LAST 30 DAYS"))

@@ -476,6 +476,44 @@ class TestStoppedSelling(FolderTestCase):
         self.assertNotIn("LAST 30 DAYS", format_report(calculate_stats(conn)))
 
 
+class TestSellerDrops(FolderTestCase):
+    def test_sellers_who_sold_a_lot_less_in_the_last_month(self):
+        self.write_csv([
+            ["2024-01-10", "Laptop", "Tech", "1", "1000", "Ana", "South"],
+            ["2024-01-11", "Mouse", "Tech", "4", "50", "Bia", "North"],
+            ["2024-01-12", "Pen", "Office", "10", "10", "Caio", "North"],
+            ["2024-01-13", "Mug", "Home", "1", "100", "Duda", "South"],
+            ["2024-02-10", "Mouse", "Tech", "1", "50", "Bia", "North"],
+            ["2024-02-11", "Laptop", "Tech", "1", "900", "Ana", "South"],
+            ["2024-02-12", "Mug", "Home", "3", "100", "Eva", "South"],
+            ["2024-02-14", "Mug", "Home", "1", "75", "Duda", "South"],
+        ])
+        conn = create_database(":memory:")
+        insert_sales(conn, self.csv)
+        stats = calculate_stats(conn)
+        drops = stats["seller_drops"]
+        self.assertEqual((drops["month"], drops["before"]), ("2024-02", "2024-01"))
+        # Caio sold nothing in Feb, Bia went 200 -> 50; Ana (-10%) and Duda (-25%) are fine,
+        # Eva is new
+        self.assertEqual([(s["seller"], s["was"], s["now"]) for s in drops["sellers"]],
+                         [("Bia", 200.0, 50.0), ("Caio", 100.0, 0.0)])
+        self.assertAlmostEqual(drops["sellers"][0]["change"], -75.0)
+        report = format_report(stats)
+        self.assertIn("SELLING LESS IN FEB/2024 THAN IN JAN/2024", report)
+        self.assertIn("Caio                   $100.00 -> $0.00          -100%", report)
+
+    def test_needs_two_months_in_a_row(self):
+        self.write_csv([
+            ["2024-01-10", "Mouse", "Tech", "4", "50", "Bia", "North"],
+            ["2024-03-10", "Mouse", "Tech", "1", "50", "Bia", "North"],
+        ])
+        conn = create_database(":memory:")
+        insert_sales(conn, self.csv)
+        stats = calculate_stats(conn)
+        self.assertIsNone(stats["seller_drops"])
+        self.assertNotIn("SELLING LESS", format_report(stats))
+
+
 class TestGenerator(FolderTestCase):
     def test_seed_reproduces_same_file(self):
         other = os.path.join(self.folder.name, "other.csv")

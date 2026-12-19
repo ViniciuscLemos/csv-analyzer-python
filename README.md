@@ -24,6 +24,7 @@ The report has:
 - the same product sold at very different prices (the highest 1.5 times the lowest or more), with who sold it cheapest and when, which catches a discount nobody approved or a price typed as 9.90 instead of 99.00
 - the same sale more than once (same day, product, quantity, price, seller and region), how many times and how much the extra copies added, since in a sheet filled by hand that's usually a block of rows pasted twice
 - where 80% of the money comes from: the few products that bring most of it, biggest first (the "80/20" check)
+- the sellers who sold a lot less in the last month of the file than in the month before (30% or more, or nothing at all), biggest loss first, since the month total can look fine while one person is falling behind
 - the products that sold before but not in the last 30 days of the file, oldest first (counted from the last sale in the file, so an old CSV still makes sense)
 
 Options:
