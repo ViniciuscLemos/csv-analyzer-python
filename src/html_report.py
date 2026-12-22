@@ -48,6 +48,9 @@ th, td { padding: 8px 6px; text-align: left; border-bottom: 1px solid var(--line
 th { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 tr:last-child td { border-bottom: none; }
+.look h3 { margin: 14px 0 6px; font-size: .9rem; }
+.look ul { margin: 0; padding-left: 20px; font-size: .9rem; }
+.look li { margin-bottom: 4px; }
 footer { text-align: center; font-size: .85rem; margin-top: 18px; }
 @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } .month .value { display: none; } }
 """
@@ -74,6 +77,40 @@ def _bars(rows: list[dict], label: str, value: str, extra=None) -> str:
             f'<div class="track"><div style="width:{_percent(r[value], biggest)}%"></div></div></li>'
         )
     return f'<ul class="bars">{"".join(items)}</ul>'
+
+
+def _worth_a_look(stats: dict) -> str:
+    """The checks from the text report (typos, odd prices, rows pasted twice, sellers falling
+    behind, products that stopped) in one card. Empty when none of them found anything."""
+    groups = []
+    if stats.get("unusual"):
+        groups.append(("Way above the usual sale, maybe a typo", [
+            f"{s['date']}: {s['quantity']} x {s['product']} by {s['seller']}, {format_money(s['total'])}"
+            f" ({s['times']:.1f}x the usual)" for s in stats["unusual"]]))
+    if stats.get("price_gaps"):
+        groups.append(("Same product, very different prices", [
+            f"{g['product']}: {format_money(g['lowest'])} to {format_money(g['highest'])},"
+            f" cheapest on {g['cheapest_date']} by {g['cheapest_seller']}" for g in stats["price_gaps"]]))
+    if stats.get("repeated"):
+        groups.append(("The same sale more than once, maybe pasted twice", [
+            f"{r['date']}: {r['quantity']} x {r['product']} by {r['seller']}, {r['times']} times"
+            f" ({format_money(r['extra'])} extra)" for r in stats["repeated"]]))
+    drops = stats.get("seller_drops")
+    if drops and drops["sellers"]:
+        groups.append((f"Selling less in {_month_name(drops['month'])} than in {_month_name(drops['before'])}", [
+            f"{s['seller']}: {format_money(s['was'])} to {format_money(s['now'])} ({s['change']:+.0f}%)"
+            for s in drops["sellers"]]))
+    if stats.get("stopped_selling"):
+        groups.append(("No sales in the last 30 days", [
+            f"{p['product']}: last sold {p['last_sale']}" for p in stats["stopped_selling"]]))
+    if not groups:
+        return ""
+    # product and seller names come from the file, so they're escaped here, all in one place
+    blocks = "".join(
+        f"<h3>{escape(title)}</h3><ul>{''.join(f'<li>{escape(line)}</li>' for line in lines)}</ul>"
+        for title, lines in groups
+    )
+    return f'<section class="card look"><h2>Worth a look</h2>{blocks}</section>'
 
 
 def format_html(stats: dict) -> str:
@@ -137,6 +174,7 @@ def format_html(stats: dict) -> str:
         + '<th class="num">Units</th><th class="num">Revenue</th></tr></thead>'
         + f"<tbody>{products_rows}</tbody></table></section>"
         + "</div>"
+        + _worth_a_look(stats)
         + '<footer class="muted">Made with csv-analyzer-python</footer>'
         + "</main></body></html>"
     )

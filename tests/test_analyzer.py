@@ -591,6 +591,35 @@ class TestMain(FolderTestCase):
                 open(os.devnull, "w") as null, contextlib.redirect_stderr(null):
             main.read_args(["--csv", "a.csv", "b.csv", "--generate", "10"])
 
+    def test_the_page_has_the_checks_from_the_text_report(self):
+        def page():
+            conn = create_database(":memory:")
+            insert_sales(conn, self.csv)
+            return format_html(calculate_stats(conn))
+
+        self.write_csv([
+            ["2026-01-02", "Old <b>mug</b>", "Kitchen", "1", "10", "Ana", "South"],
+            *[[f"2026-03-0{d}", "Pen", "Office", "1", "10", "Ana", "South"] for d in range(1, 5)],
+            ["2026-03-10", "Pen", "Office", "70", "10", "Bruno", "South"],
+            ["2026-04-02", "Book", "Books", "1", "20", "Ana", "South"],
+            ["2026-04-02", "Book", "Books", "1", "20", "Ana", "South"],
+            ["2026-04-03", "Book", "Books", "1", "50", "Bruno", "South"],
+        ])
+        html = page()
+        self.assertIn("Worth a look", html)
+        self.assertIn("2026-03-10: 70 x Pen by Bruno, $700.00 (70.0x the usual)", html)
+        self.assertIn("Book: $20.00 to $50.00, cheapest on 2026-04-02 by Ana", html)
+        self.assertIn("2026-04-02: 1 x Book by Ana, 2 times ($20.00 extra)", html)
+        self.assertIn("Selling less in Apr/2026 than in Mar/2026", html)
+        self.assertIn("Bruno: $700.00 to $50.00 (-93%)", html)
+        # a name from the file can't put tags in the page
+        self.assertIn("Old &lt;b&gt;mug&lt;/b&gt;: last sold 2026-01-02", html)
+        self.assertNotIn("<b>mug", html)
+
+        # nothing found: no empty card
+        self.write_csv([["2026-01-05", "Pen", "Office", "2", "3.50", "Ana", "South"]])
+        self.assertNotIn("Worth a look", page())
+
     def test_open_turns_on_html(self):
         self.assertTrue(main.read_args(["--open"]).html)
         self.assertFalse(main.read_args([]).html)
