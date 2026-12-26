@@ -25,6 +25,7 @@ The report has:
 - the same sale more than once (same day, product, quantity, price, seller and region), how many times and how much the extra copies added, since in a sheet filled by hand that's usually a block of rows pasted twice
 - where 80% of the money comes from: the few products that bring most of it, biggest first (the "80/20" check)
 - the sellers who sold a lot less in the last month of the file than in the month before (30% or more, or nothing at all), biggest loss first, since the month total can look fine while one person is falling behind
+- a week or more in the middle of the file with no sale by anyone, when that's well over the usual wait between sales: the shop was closed, or one of the files (a week, a month) was left out
 - the products that sold before but not in the last 30 days of the file, oldest first (counted from the last sale in the file, so an old CSV still makes sense)
 
 Options:
@@ -53,7 +54,7 @@ A run with 200 generated sales (`python main.py --generate 200 --seed 3`):
   <img src="docs/screenshot-report.png" alt="Seller ranking, sales by region and the monthly chart" width="49%">
 </p>
 
-With `--html` the same report also goes to `output/report.html`, a single page with the charts (plain HTML and CSS, no library, so it opens offline). It follows the system's dark mode too. The checks from the text report (possible typos, odd prices, rows pasted twice, sellers falling behind, products that stopped selling) come together in a "Worth a look" card at the end, which only shows up when there's something in it.
+With `--html` the same report also goes to `output/report.html`, a single page with the charts (plain HTML and CSS, no library, so it opens offline). It follows the system's dark mode too. The checks from the text report (possible typos, odd prices, rows pasted twice, sellers falling behind, days with no sales, products that stopped selling) come together in a "Worth a look" card at the end, which only shows up when there's something in it.
 
 ![The HTML report with revenue by month, category, region and the rankings](docs/screenshot-html.png)
 

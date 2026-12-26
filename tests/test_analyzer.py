@@ -514,6 +514,34 @@ class TestSellerDrops(FolderTestCase):
         self.assertNotIn("SELLING LESS", format_report(stats))
 
 
+class TestQuietStretches(FolderTestCase):
+    def stats(self, days):
+        self.write_csv([[day, "Pen", "Office", "1", "10", "Ana", "South"] for day in days])
+        conn = create_database(":memory:")
+        insert_sales(conn, self.csv)
+        return calculate_stats(conn)
+
+    def test_a_hole_in_the_middle_of_the_file(self):
+        # January and March day by day, with February's file forgotten
+        days = [f"2026-01-{d:02d}" for d in range(1, 32)] + [f"2026-03-{d:02d}" for d in range(1, 11)]
+        stats = self.stats(days)
+        self.assertEqual(stats["quiet_stretches"],
+                         [{"last_before": "2026-01-31", "first_after": "2026-03-01", "days": 28}])
+        self.assertIn("28 days between 2026-01-31 and 2026-03-01", format_report(stats))
+        self.assertIn("28 days between 2026-01-31 and 2026-03-01", format_html(stats))
+
+    def test_a_long_weekend_or_a_slow_business_is_left_alone(self):
+        # six quiet days is under a week
+        stats = self.stats(["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04", "2026-01-11"])
+        self.assertEqual(stats["quiet_stretches"], [])
+        self.assertNotIn("NO SALES AT ALL", format_report(stats))
+        # a sale every ten days, and once it took twenty
+        slow = ["2026-01-01", "2026-01-11", "2026-01-21", "2026-01-31", "2026-02-20", "2026-03-02"]
+        self.assertEqual(self.stats(slow)["quiet_stretches"], [])
+        # two days with sales say nothing about what's usual
+        self.assertEqual(self.stats(["2026-01-01", "2026-06-01"])["quiet_stretches"], [])
+
+
 class TestGenerator(FolderTestCase):
     def test_seed_reproduces_same_file(self):
         other = os.path.join(self.folder.name, "other.csv")

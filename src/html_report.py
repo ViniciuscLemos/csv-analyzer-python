@@ -81,7 +81,7 @@ def _bars(rows: list[dict], label: str, value: str, extra=None) -> str:
 
 def _worth_a_look(stats: dict) -> str:
     """The checks from the text report (typos, odd prices, rows pasted twice, sellers falling
-    behind, products that stopped) in one card. Empty when none of them found anything."""
+    behind, days without sales, products that stopped) in one card. Empty when none of them found anything."""
     groups = []
     if stats.get("unusual"):
         groups.append(("Way above the usual sale, maybe a typo", [
@@ -100,6 +100,10 @@ def _worth_a_look(stats: dict) -> str:
         groups.append((f"Selling less in {_month_name(drops['month'])} than in {_month_name(drops['before'])}", [
             f"{s['seller']}: {format_money(s['was'])} to {format_money(s['now'])} ({s['change']:+.0f}%)"
             for s in drops["sellers"]]))
+    if stats.get("quiet_stretches"):
+        groups.append(("No sales at all, maybe a file is missing", [
+            f"{q['days']} days between {q['last_before']} and {q['first_after']}"
+            for q in stats["quiet_stretches"]]))
     if stats.get("stopped_selling"):
         groups.append(("No sales in the last 30 days", [
             f"{p['product']}: last sold {p['last_sale']}" for p in stats["stopped_selling"]]))

@@ -179,6 +179,7 @@ def calculate_stats(conn: sqlite3.Connection, top: int = 5) -> dict:
     price_gaps = price_gaps_of(cursor)
     repeated = repeated_rows(cursor)
     drops = seller_drops(cursor)
+    quiet = quiet_stretches(cursor)
 
     return {
         "summary": summary,
@@ -196,6 +197,7 @@ def calculate_stats(conn: sqlite3.Connection, top: int = 5) -> dict:
         "price_gaps": price_gaps,
         "repeated": repeated,
         "seller_drops": drops,
+        "quiet_stretches": quiet,
     }
 
 
@@ -293,6 +295,34 @@ def seller_drops(cursor) -> dict | None:
     sellers = [{**s, "change": 100 * (s["now"] - s["was"]) / s["was"]}
                for s in _rows(cursor, ("seller", "was", "now"))]
     return {"month": last, "before": before, "sellers": sellers}
+
+
+# days in a row with no sale at all, and how many times the usual wait between two sales
+QUIET_DAYS = 7
+QUIET_TIMES = 7
+
+
+def quiet_stretches(cursor, limit: int = 5) -> list[dict]:
+    """A week or more in the middle of the file with no sale by anyone. The shop may have been
+    closed, but it's also what a forgotten file looks like when there's one per week or month,
+    and the totals never show it. It has to be well over the usual wait between two days with
+    sales, so a business that sells every other week isn't flagged for being itself."""
+    cursor.execute("""
+        SELECT before, after, CAST(julianday(after) - julianday(before) AS INTEGER) AS wait
+        FROM (
+            SELECT LAG(date) OVER (ORDER BY date) AS before, date AS after
+            FROM (SELECT DISTINCT date FROM sales)
+        )
+        WHERE before IS NOT NULL
+        ORDER BY wait DESC, before
+    """)
+    waits = _rows(cursor, ("last_before", "first_after", "wait"))
+    # with only a few days in the file there's no "usual" to compare with
+    if len(waits) < 4:
+        return []
+    usual = median(w["wait"] for w in waits)
+    return [{"last_before": w["last_before"], "first_after": w["first_after"], "days": w["wait"] - 1}
+            for w in waits if w["wait"] > QUIET_DAYS and w["wait"] >= QUIET_TIMES * usual][:limit]
 
 
 def _next_month(year_month: str) -> str:
@@ -409,6 +439,11 @@ def format_report(stats: dict) -> str:
         for s in drops["sellers"]:
             lines.append(f"  {s['seller']:<15} {format_money(s['was']):>14} -> {format_money(s['now']):<14}"
                          f" {s['change']:+.0f}%")
+
+    if stats.get("quiet_stretches"):
+        lines.append(_title("NO SALES AT ALL (a file missing?)"))
+        for q in stats["quiet_stretches"]:
+            lines.append(f"  {q['days']} days between {q['last_before']} and {q['first_after']}")
 
     if stats.get("stopped_selling"):
         lines.append(_title("NO SALES IN THE LAST 30 DAYS"))
